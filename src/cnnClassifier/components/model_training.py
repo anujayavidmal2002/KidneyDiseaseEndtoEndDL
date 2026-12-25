@@ -1,3 +1,4 @@
+import json
 import os
 import urllib.request as request
 from zipfile import ZipFile
@@ -85,3 +86,6 @@ class Training:
             path=self.config.trained_model_path,
             model=self.model
         )
+        # The serving API needs the label order the model was trained with.
+        with open(self.config.class_indices_path, "w") as f:
+            json.dump(self.train_generator.class_indices, f, indent=4)

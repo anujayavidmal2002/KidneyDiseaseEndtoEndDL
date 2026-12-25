@@ -1,0 +1,82 @@
+{
+  "title": "Kidney CT API",
+  "uid": "kidney-api",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      { "name": "datasource", "type": "datasource", "query": "prometheus", "label": "Prometheus" }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Predictions per second by label",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (label) (rate(predictions_total[5m]))", "legendFormat": "{{label}}" }
+      ]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Error ratio",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(prediction_errors_total[5m])) / clamp_min(sum(rate(predictions_total[5m])) + sum(rate(prediction_errors_total[5m])), 1e-9)", "legendFormat": "error ratio" }
+      ]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "Inference latency (p50 / p95)",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.50, sum by (le) (rate(inference_latency_seconds_bucket[5m])))", "legendFormat": "p50" },
+        { "refId": "B", "expr": "histogram_quantile(0.95, sum by (le) (rate(inference_latency_seconds_bucket[5m])))", "legendFormat": "p95" }
+      ]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Input drift (PSI per feature, alert above 0.2)",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 0.2 } ]
+          }
+        }
+      },
+      "targets": [
+        { "refId": "A", "expr": "input_drift_psi", "legendFormat": "{{feature}}" }
+      ]
+    },
+    {
+      "id": 5, "type": "stat", "title": "Replicas with model loaded",
+      "gridPos": { "x": 0, "y": 16, "w": 8, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [
+        { "refId": "A", "expr": "sum(model_loaded)", "legendFormat": "loaded" }
+      ]
+    },
+    {
+      "id": 6, "type": "stat", "title": "Drift detected",
+      "gridPos": { "x": 8, "y": 16, "w": 8, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "No" }, "1": { "text": "Yes" } } }
+          ],
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] }
+        }
+      },
+      "targets": [
+        { "refId": "A", "expr": "max(input_drift_detected)", "legendFormat": "drift" }
+      ]
+    }
+  ]
+}

@@ -28,6 +28,7 @@ class PrepareBaseModelConfig:
 class TrainingConfig:
     root_dir: Path
     trained_model_path: Path
+    class_indices_path: Path
     updated_base_model_path: Path
     training_data: Path
     params_epochs: int

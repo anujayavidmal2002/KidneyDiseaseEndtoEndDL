@@ -1,0 +1,16 @@
+.git
+.github
+.dvc
+artifacts
+research
+logs
+mlruns
+your-mlflow-uri
+templates
+tests
+k8s
+terraform
+argocd
+**/__pycache__
+**/*.pyc
+**/.pytest_cache

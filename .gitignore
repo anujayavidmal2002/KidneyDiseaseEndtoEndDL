@@ -160,5 +160,12 @@ cython_debug/
 #.idea/
 
 artifacts/*
+mlruns/
+drift_report.json
+logs/inference_stats.jsonl
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfvars
 
 git rm --cached "Unconfirmed 842514.crdownload"

@@ -1,0 +1,123 @@
+name: drift-check-and-retrain
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"   # every Monday 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      force_retrain:
+        description: "Retrain even when no drift is detected"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  ARTIFACTS_BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
+  CLUSTER_NAME: ${{ vars.CLUSTER_NAME }}
+
+jobs:
+  drift-check:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      drifted: ${{ steps.check.outputs.drifted }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install pipeline dependencies
+        run: pip install -r requirements.txt
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Fetch inference log exported by the API
+        run: |
+          mkdir -p logs
+          aws s3 cp "s3://$ARTIFACTS_BUCKET/inference/inference_stats.jsonl" logs/inference_stats.jsonl \
+            || echo "no inference log uploaded yet"
+
+      - name: Build the training-data reference distribution
+        run: dvc repro monitoring_reference
+
+      - name: Check input drift
+        id: check
+        run: |
+          if [ ! -f logs/inference_stats.jsonl ]; then
+            echo "drifted=false" >> "$GITHUB_OUTPUT"
+            echo "No live data, skipping drift check."
+            exit 0
+          fi
+          set +e
+          python -m cnnClassifier.monitoring.drift check \
+            --reference artifacts/monitoring/reference_stats.json \
+            --live logs/inference_stats.jsonl \
+            --report drift_report.json
+          code=$?
+          set -e
+          echo "exit code: $code (0=no drift, 3=drift, 4=not enough data)"
+          if [ "$code" -eq 3 ]; then
+            echo "drifted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "drifted=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drift-report
+          path: drift_report.json
+          if-no-files-found: ignore
+
+  retrain-and-publish:
+    needs: drift-check
+    if: needs.drift-check.outputs.drifted == 'true' || inputs.force_retrain == true
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install pipeline dependencies
+        run: pip install -r requirements.txt
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Reproduce the full pipeline (ingestion -> training -> evaluation)
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+          MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+        run: dvc repro
+
+      - name: Publish the new model to the location the API reads from
+        run: |
+          aws s3 cp artifacts/training/model.h5 "s3://$ARTIFACTS_BUCKET/models/current/model.h5"
+          aws s3 cp artifacts/training/class_indices.json "s3://$ARTIFACTS_BUCKET/models/current/class_indices.json"
+          aws s3 cp artifacts/monitoring/reference_stats.json "s3://$ARTIFACTS_BUCKET/models/current/reference_stats.json"
+
+      - name: Restart the API so new pods pull the model
+        run: |
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER_NAME"
+          kubectl -n kidney rollout restart deployment/kidney-api
+          kubectl -n kidney rollout status deployment/kidney-api --timeout=5m

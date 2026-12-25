@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kidney-api
+  labels:
+    app: kidney-api
+spec:
+  type: ClusterIP
+  selector:
+    app: kidney-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

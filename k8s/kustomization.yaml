@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: kidney
+
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - deployment.yaml
+  - service.yaml
+  - servicemonitor.yaml
+  - prometheusrule.yaml
+
+configMapGenerator:
+  - name: kidney-api-config
+    literals:
+      - MODEL_S3_PREFIX=s3://REPLACE-WITH-ARTIFACTS-BUCKET/models/current/
+  - name: kidney-api-grafana-dashboard
+    files:
+      - grafana/kidney-api-dashboard.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+
+# CI rewrites newTag to the commit SHA on every merge to main (see .github/workflows/ci.yml).
+images:
+  - name: kidney-api
+    newName: REPLACE-WITH-ACCOUNT.dkr.ecr.REPLACE-REGION.amazonaws.com/kidney-api
+    newTag: latest

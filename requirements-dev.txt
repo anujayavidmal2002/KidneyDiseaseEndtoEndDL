@@ -1,0 +1,12 @@
+# Test dependencies. TensorFlow is intentionally absent: the API loads it lazily and
+# the tests inject a fake predictor, so CI does not need the heavy wheel.
+fastapi==0.110.0
+python-multipart==0.0.9
+prometheus-client==0.20.0
+pillow==10.3.0
+numpy==1.26.4
+pyyaml
+python-box==6.0.2
+ensure==1.0.2
+pytest==8.1.1
+httpx==0.27.0

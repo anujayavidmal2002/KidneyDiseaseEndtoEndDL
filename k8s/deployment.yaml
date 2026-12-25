@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kidney-api
+  labels:
+    app: kidney-api
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: kidney-api
+  template:
+    metadata:
+      labels:
+        app: kidney-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: kidney-api
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      initContainers:
+        # Pull the currently promoted model artifacts from S3 before the API starts.
+        - name: fetch-model
+          image: amazon/aws-cli:2.15.0
+          args: ["s3", "sync", "$(MODEL_S3_PREFIX)", "/models", "--only-show-errors"]
+          env:
+            - name: MODEL_S3_PREFIX
+              valueFrom:
+                configMapKeyRef:
+                  name: kidney-api-config
+                  key: MODEL_S3_PREFIX
+            - name: AWS_REGION
+              value: REPLACE-REGION
+          volumeMounts:
+            - name: models
+              mountPath: /models
+          securityContext:
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: api
+          image: kidney-api
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: MODEL_PATH
+              value: /models/model.h5
+            - name: CLASS_INDICES_PATH
+              value: /models/class_indices.json
+            - name: REFERENCE_STATS_PATH
+              value: /models/reference_stats.json
+            - name: INFERENCE_LOG_PATH
+              value: /var/log/kidney/inference_stats.jsonl
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: logs
+              mountPath: /var/log/kidney
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: models
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}

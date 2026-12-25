@@ -1,0 +1,47 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kidney-api-alerts
+  labels:
+    app: kidney-api
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: kidney-api.rules
+      rules:
+        - alert: KidneyApiHighErrorRate
+          expr: |
+            sum(rate(prediction_errors_total[5m]))
+              /
+            clamp_min(sum(rate(predictions_total[5m])) + sum(rate(prediction_errors_total[5m])), 1e-9)
+              > 0.05
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "More than 5% of prediction requests are failing"
+
+        - alert: KidneyApiHighLatencyP95
+          expr: |
+            histogram_quantile(0.95, sum(rate(inference_latency_seconds_bucket[5m])) by (le)) > 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "p95 model inference latency is above 1s"
+
+        - alert: KidneyApiModelNotLoaded
+          expr: min(model_loaded) == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "At least one API replica has no model loaded"
+
+        - alert: KidneyApiInputDriftDetected
+          expr: max(input_drift_detected) == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Live input images differ from the training distribution (PSI > 0.2). Consider retraining."

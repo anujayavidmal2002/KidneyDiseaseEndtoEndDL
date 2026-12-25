@@ -1,0 +1,12 @@
+# Runtime dependencies of the inference API image (see Dockerfile).
+# TensorFlow is required to load the Keras model; the CPU build keeps the image small.
+tensorflow-cpu==2.15.0
+fastapi==0.110.0
+uvicorn[standard]==0.29.0
+python-multipart==0.0.9
+prometheus-client==0.20.0
+pillow==10.3.0
+numpy==1.26.4
+pyyaml
+python-box==6.0.2
+ensure==1.0.2
