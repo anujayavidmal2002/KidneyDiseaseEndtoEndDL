@@ -95,6 +95,48 @@ spec:
             readOnlyRootFilesystem: false
             capabilities:
               drop: ["ALL"]
+        # Uploads this pod's inference log to S3 every 5 minutes so the weekly drift check can read it.
+        # Each pod writes its own object, so replicas never overwrite each other.
+        - name: log-shipper
+          image: amazon/aws-cli:2.15.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                if [ -f /var/log/kidney/inference_stats.jsonl ]; then
+                  aws s3 cp /var/log/kidney/inference_stats.jsonl "${INFERENCE_S3_URI}${POD_NAME}.jsonl" --only-show-errors \
+                    || echo "inference log upload failed, retrying"
+                fi
+                sleep 300
+              done
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: INFERENCE_S3_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: kidney-api-config
+                  key: INFERENCE_S3_URI
+            - name: AWS_REGION
+              value: REPLACE-REGION
+          volumeMounts:
+            - name: logs
+              mountPath: /var/log/kidney
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
       volumes:
         - name: models
           emptyDir: {}

@@ -186,9 +186,9 @@ Experiments are tracked with MLflow. Set `MLFLOW_TRACKING_URI` to a server (DagH
 
 ## Known gaps
 
-- The inference log (`inference_stats.jsonl`) must be exported to `s3://<bucket>/inference/` by a log shipper; the API writes it to a local file but does not upload it.
-- The retraining job does not compare the new model against the current one before promoting it.
-- The Terraform, Kubernetes and workflow files were written without a live cluster; they have been syntax-checked, not applied.
+- The log-shipper sidecar uploads the inference log every 5 minutes, so records from the last window before a pod is terminated can be lost.
+- Promotion is gated on accuracy only: a candidate is promoted if it is within 0.01 of the served model. Latency and calibration are not compared.
+- The Terraform, Kubernetes and workflow files were written without a live cluster. They have been syntax-checked (YAML and HCL parsing), not built, validated with `terraform validate` or `kustomize build`, or applied.
 
 ## Model Performance
 

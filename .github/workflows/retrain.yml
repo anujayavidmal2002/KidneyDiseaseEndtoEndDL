@@ -42,11 +42,16 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Fetch inference log exported by the API
+      - name: Fetch inference logs shipped by the API pods
         run: |
-          mkdir -p logs
-          aws s3 cp "s3://$ARTIFACTS_BUCKET/inference/inference_stats.jsonl" logs/inference_stats.jsonl \
-            || echo "no inference log uploaded yet"
+          mkdir -p logs/inference_raw
+          aws s3 cp "s3://$ARTIFACTS_BUCKET/inference/" logs/inference_raw/ --recursive --only-show-errors \
+            || echo "no inference logs uploaded yet"
+          shopt -s nullglob
+          files=(logs/inference_raw/*.jsonl)
+          if [ ${#files[@]} -gt 0 ]; then
+            cat "${files[@]}" > logs/inference_stats.jsonl
+          fi
 
       - name: Build the training-data reference distribution
         run: dvc repro monitoring_reference
@@ -110,14 +115,31 @@ jobs:
           MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
         run: dvc repro
 
-      - name: Publish the new model to the location the API reads from
+      - name: Promotion gate (candidate vs. currently served model)
+        id: gate
         run: |
-          aws s3 cp artifacts/training/model.h5 "s3://$ARTIFACTS_BUCKET/models/current/model.h5"
-          aws s3 cp artifacts/training/class_indices.json "s3://$ARTIFACTS_BUCKET/models/current/class_indices.json"
+          aws s3 cp "s3://$ARTIFACTS_BUCKET/models/current/scores.json" current_scores.json --only-show-errors \
+            || echo "no served model yet"
+          python -m cnnClassifier.monitoring.promotion \
+            --candidate scores.json \
+            --current current_scores.json >> "$GITHUB_OUTPUT"
+
+      - name: Publish the new model to the location the API reads from
+        if: steps.gate.outputs.promote == 'true'
+        run: |
+          for f in model.h5 class_indices.json; do
+            aws s3 cp "artifacts/training/$f" "s3://$ARTIFACTS_BUCKET/models/current/$f"
+          done
           aws s3 cp artifacts/monitoring/reference_stats.json "s3://$ARTIFACTS_BUCKET/models/current/reference_stats.json"
+          aws s3 cp scores.json "s3://$ARTIFACTS_BUCKET/models/current/scores.json"
 
       - name: Restart the API so new pods pull the model
+        if: steps.gate.outputs.promote == 'true'
         run: |
           aws eks update-kubeconfig --region "$AWS_REGION" --name "$CLUSTER_NAME"
           kubectl -n kidney rollout restart deployment/kidney-api
           kubectl -n kidney rollout status deployment/kidney-api --timeout=5m
+
+      - name: Report
+        if: steps.gate.outputs.promote != 'true'
+        run: echo "Candidate model was not better than the served one; nothing was deployed."

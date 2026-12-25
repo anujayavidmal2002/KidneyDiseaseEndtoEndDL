@@ -50,6 +50,20 @@ resource "aws_iam_role_policy" "kidney_api_read_models" {
   policy = data.aws_iam_policy_document.kidney_api_read_models.json
 }
 
+# The log-shipper sidecar writes inference logs under inference/ only.
+data "aws_iam_policy_document" "kidney_api_write_inference" {
+  statement {
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.artifacts.arn}/inference/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "kidney_api_write_inference" {
+  name   = "write-inference-logs"
+  role   = aws_iam_role.kidney_api.id
+  policy = data.aws_iam_policy_document.kidney_api_write_inference.json
+}
+
 # GitHub Actions authenticates with OIDC (no long-lived keys). Only the configured branch
 # of the configured repository may assume this role.
 resource "aws_iam_openid_connect_provider" "github" {

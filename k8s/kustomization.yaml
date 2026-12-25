@@ -15,6 +15,7 @@ configMapGenerator:
   - name: kidney-api-config
     literals:
       - MODEL_S3_PREFIX=s3://REPLACE-WITH-ARTIFACTS-BUCKET/models/current/
+      - INFERENCE_S3_URI=s3://REPLACE-WITH-ARTIFACTS-BUCKET/inference/
   - name: kidney-api-grafana-dashboard
     files:
       - grafana/kidney-api-dashboard.json
